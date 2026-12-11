@@ -144,35 +144,73 @@ func CommonPrefix(prefixes []netip.Prefix) (netip.Prefix, error) {
 			return netip.Prefix{}, fmt.Errorf("mezcla de familias IPv4/IPv6 en el resumen")
 		}
 	}
-	minAddr := prefixes[0].Addr().AsSlice()
-	maxAddr := minAddr
-	for _, p := range prefixes {
-		first := p.Masked().Addr().AsSlice()
-		last := LastAddr(p)
-		a, b := first, last.AsSlice()
-		if cmpBytes(a, minAddr) < 0 {
-			minAddr = a
+	// Extremos de la unión: primera y última dirección enmascaradas.
+	// La familia se normaliza (IPv4-in-IPv6 → IPv4) para que AsSlice()
+	// devuelva siempre 4 u 16 bytes y la comparación sea correcta.
+	first := make([]byte, fam/8)
+	last := make([]byte, fam/8)
+	for i, p := range prefixes {
+		p = normalizePrefix(p)
+		if i == 0 {
+			copy(first, p.Masked().Addr().AsSlice())
+			copy(last, LastAddr(p).AsSlice())
+			continue
 		}
-		if cmpBytes(b, maxAddr) > 0 {
-			maxAddr = b
+		if a := p.Masked().Addr().AsSlice(); cmpBytes(a, first) < 0 {
+			first = append([]byte(nil), a...)
+		}
+		if b := LastAddr(p).AsSlice(); cmpBytes(b, last) > 0 {
+			last = append([]byte(nil), b...)
 		}
 	}
-	common := commonBitsLen(minAddr, maxAddr)
-	baseSlice := cloneAndPad(minAddr, fam)
-	base, ok := netip.AddrFromSlice(baseSlice)
+	// Máscara con los `common` primeros bits a 1; la base es first & mask,
+	// requisito para que netip.PrefixFrom acepte el prefijo normalizado.
+	common := commonBitsLen(first, last)
+	mask := make([]byte, fam/8)
+	for i := 0; i < common/8; i++ {
+		mask[i] = 0xff
+	}
+	if rem := common % 8; rem != 0 {
+		mask[common/8] = byte(0xff) << uint(8-rem)
+	}
+	baseBytes := make([]byte, fam/8)
+	for i := range baseBytes {
+		baseBytes[i] = first[i] & mask[i]
+	}
+	base, ok := netip.AddrFromSlice(baseBytes)
 	if !ok {
 		return netip.Prefix{}, fmt.Errorf("domain: base de resumen inválida")
+	}
+	if fam == 32 {
+		base = Unmap(base)
 	}
 	return netip.PrefixFrom(base, common), nil
 }
 
-// LastAddr devuelve la última dirección del bloque de un prefijo.
+// normalizePrefix convierte una dirección IPv4-in-IPv6 (::ffff:a.b.c.d) a
+// IPv4 nativa dejando el prefijo intacto.
+func normalizePrefix(p netip.Prefix) netip.Prefix {
+	a := p.Addr()
+	if a.Is4In6() {
+		return netip.PrefixFrom(Unmap(a), p.Bits())
+	}
+	return p
+}
+
+// LastAddr devuelve la última dirección del bloque de un prefijo: la
+// dirección de red con todos los bits de host a 1. Se calcula con
+// aritmética de 128 bits vía math/big para no desbordar nunca.
 func LastAddr(p netip.Prefix) netip.Addr {
 	bits := AddrBits(p.Addr())
-	nVal := new(big.Int).Set(AddrBigInt(p.Masked().Addr()))
-	total := new(big.Int).Lsh(big.NewInt(1), uint(bits-p.Bits()))
-	last := new(big.Int).Add(nVal, total)
-	last.Sub(last, big.NewInt(1))
+	nVal := AddrBigInt(p.Masked().Addr())
+	hostBits := uint(bits - p.Bits())
+	var last *big.Int
+	if hostBits == 0 {
+		last = new(big.Int).Set(nVal)
+	} else {
+		hostMask := new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), hostBits), big.NewInt(1))
+		last = new(big.Int).Or(nVal, hostMask)
+	}
 	a, _ := BigIntToIP(last, bits)
 	return a
 }

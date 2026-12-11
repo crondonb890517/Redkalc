@@ -154,15 +154,35 @@ func analyzeIPv4AddrBits(addr netip.Addr, bits int) (IPv4Result, error) {
 // no se añade '|'.
 func BinaryView(addr netip.Addr, prefix int) string {
 	b := addr.AsSlice()
-	var raw strings.Builder
-	for _, o := range b {
-		raw.WriteString(fmt.Sprintf("%08b", o))
+	if len(b) != 4 {
+		// Dirección fuera de la familia IPv4: se muestra en binario por
+		// octetos sin separador de red/host.
+		return group8(strings.Join(octetBits(b), "."))
 	}
-	s := raw.String()
+	groups := octetBits(b)
 	if prefix <= 0 || prefix >= 32 {
-		return group8(s) // /0 y /32: sin separador interno
+		return strings.Join(groups, ".") // /0 y /32: sin separador interno
 	}
-	return group8(s[:prefix]) + "|" + group8(s[prefix:])
+	full := prefix / 8                 // octetos completos en la parte de red
+	network := append([]string{}, groups[:full]...)
+	host := append([]string{}, groups[full:]...)
+	if rem := prefix % 8; rem != 0 {
+		// El prefijo cae dentro de un octeto: ese octeto se divide con
+		// '|' entre sus bits de red y de host.
+		g := groups[full]
+		network = append(network, g[:rem])
+		host = append(host, g[rem:])
+	}
+	return strings.Join(network, ".") + "|" + strings.Join(host, ".")
+}
+
+// octetBits devuelve cada byte de b como cadena de 8 bits.
+func octetBits(b []byte) []string {
+	out := make([]string, 0, len(b))
+	for _, o := range b {
+		out = append(out, fmt.Sprintf("%08b", o))
+	}
+	return out
 }
 
 // group8 agrupa una cadena de bits en bloques de 8 separados por '.'.
