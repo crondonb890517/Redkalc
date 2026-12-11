@@ -201,6 +201,7 @@ func normalizePrefix(p netip.Prefix) netip.Prefix {
 // dirección de red con todos los bits de host a 1. Se calcula con
 // aritmética de 128 bits vía math/big para no desbordar nunca.
 func LastAddr(p netip.Prefix) netip.Addr {
+	p = normalizePrefix(p)
 	bits := AddrBits(p.Addr())
 	nVal := AddrBigInt(p.Masked().Addr())
 	hostBits := uint(bits - p.Bits())

@@ -163,17 +163,37 @@ func BinaryView(addr netip.Addr, prefix int) string {
 	if prefix <= 0 || prefix >= 32 {
 		return strings.Join(groups, ".") // /0 y /32: sin separador interno
 	}
-	full := prefix / 8                 // octetos completos en la parte de red
-	network := append([]string{}, groups[:full]...)
-	host := append([]string{}, groups[full:]...)
-	if rem := prefix % 8; rem != 0 {
-		// El prefijo cae dentro de un octeto: ese octeto se divide con
-		// '|' entre sus bits de red y de host.
-		g := groups[full]
-		network = append(network, g[:rem])
-		host = append(host, g[rem:])
+	// Vista binaria continua (sin puntos): el prefijo son los primeros
+	// `prefix` bits. Los grupos de ocho bits se recalculan alrededor del
+	// separador '|': la parte de red se agrupa alineada desde su primer bit
+	// y la parte de host se agrupa alineada desde su último bit hacia atrás.
+	//
+	//	/24 -> "11000000.10101000.00000001|00001010"
+	//	/20 -> "11000000.10101000.0000|0001.00001010"
+	full := strings.Join(groups, "")
+	network, host := full[:prefix], full[prefix:]
+	var parts []string
+	for i := 0; i < len(network); i += 8 {
+		end := i + 8
+		if end > len(network) {
+			end = len(network)
+		}
+		parts = append(parts, network[i:end])
 	}
-	return strings.Join(network, ".") + "|" + strings.Join(host, ".")
+	net := strings.Join(parts, ".")
+	parts = parts[:0]
+	for i := len(host); i > 0; i -= 8 {
+		start := i - 8
+		if start < 0 {
+			start = 0
+		}
+		parts = append(parts, host[start:i])
+	}
+	// parts quedó en orden inverso (se recorrió de derecha a izquierda).
+	for l, r := 0, len(parts)-1; l < r; l, r = l+1, r-1 {
+		parts[l], parts[r] = parts[r], parts[l]
+	}
+	return net + "|" + strings.Join(parts, ".")
 }
 
 // octetBits devuelve cada byte de b como cadena de 8 bits.
