@@ -45,6 +45,12 @@ func BigIntToIP(n *big.Int, bits int) (netip.Addr, error) {
 	if !ok {
 		return netip.Addr{}, fmt.Errorf("domain: conversión inválida a IP de %d bits", bits)
 	}
+	// AddrFromSlice(4 bytes) devuelve una dirección IPv4-in-IPv6; se
+	// normaliza siempre a IPv4 nativa para que String() y las comparisons
+	// sean los de la familia pedida.
+	if bits == 32 {
+		a = Unmap(a)
+	}
 	return a, nil
 }
 
