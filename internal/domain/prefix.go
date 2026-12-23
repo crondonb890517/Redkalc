@@ -260,9 +260,3 @@ func commonBitsLen(a, b []byte) int {
 	}
 	return bits
 }
-
-func cloneAndPad(b []byte, fam int) []byte {
-	out := make([]byte, fam/8)
-	copy(out, b)
-	return out
-}
