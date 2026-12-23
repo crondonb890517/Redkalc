@@ -210,7 +210,12 @@ func LastAddr(p netip.Prefix) netip.Addr {
 		last = new(big.Int).Set(nVal)
 	} else {
 		hostMask := new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), hostBits), big.NewInt(1))
-		last = new(big.Int).Or(nVal, hostMask)
+		// Suma en lugar de Or: nVal (bits de red) y hostMask (bits de
+		// host) no comparten posiciones, así que Add equivale al OR bit
+		// a bit esperado sobre 32/128 bits, pero sin las sorpresas del
+		// OR aritmético de math/big con operandos de longitudes
+		// internas distintas.
+		last = new(big.Int).Add(nVal, hostMask)
 	}
 	a, _ := BigIntToIP(last, bits)
 	return a

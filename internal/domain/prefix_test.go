@@ -68,9 +68,10 @@ func TestLastAddr(t *testing.T) {
 		"192.168.1.0/24": "192.168.1.255",
 		"10.0.0.0/31":    "10.0.0.1",
 		"0.0.0.0/0":      "255.255.255.255",
-		// 2001:db8::/48 deja libres los últimos 80 bits (5 grupos y
-		// medio), no solo los 64 de un /64.
-		"2001:db8::/48": "2001:db8:ffff:ffff:ffff:ffff:ffff:ffff",
+		// 2001:db8::/48 deja libres los últimos 80 bits: el cuarto
+		// grupo (bits 32..47, aún dentro del prefijo) sigue a 0; solo
+		// se llenan de unos los bits de host.
+		"2001:db8::/48": "2001:db8:0:ffff:ffff:ffff:ffff:ffff",
 		"::/0":          "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
 	}
 	for in, want := range cases {
@@ -133,7 +134,7 @@ func TestCommonPrefix(t *testing.T) {
 		netip.MustParsePrefix("2001:db8:2::/48"),
 	}
 	got, _ = CommonPrefix(ps)
-	if got.String() != "2001:db8:0::/46" {
+	if got.String() != "2001:db8::/46" {
 		t.Errorf("ipv6 summary = %s want 2001:db8::/46", got)
 	}
 	if !PrefixContains(got, ps[0]) || !PrefixContains(got, ps[1]) {
