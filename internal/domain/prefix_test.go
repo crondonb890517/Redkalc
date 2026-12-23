@@ -68,9 +68,10 @@ func TestLastAddr(t *testing.T) {
 		"192.168.1.0/24": "192.168.1.255",
 		"10.0.0.0/31":    "10.0.0.1",
 		"0.0.0.0/0":      "255.255.255.255",
-		// 2001:db8::/48 deja libres los últimos 80 bits (5 grupos y
-		// medio), no solo los 64 de un /64.
-		"2001:db8::/48": "2001:db8:ffff:ffff:ffff:ffff:ffff:ffff",
+		// 2001:db8::/48 deja libres los últimos 80 bits: el cuarto
+		// grupo (bits 32..47, aún dentro del prefijo) sigue a 0; solo
+		// se llenan de unos los bits de host.
+		"2001:db8::/48": "2001:db8:0:ffff:ffff:ffff:ffff:ffff",
 		"::/0":          "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
 	}
 	for in, want := range cases {
@@ -133,7 +134,7 @@ func TestCommonPrefix(t *testing.T) {
 		netip.MustParsePrefix("2001:db8:2::/48"),
 	}
 	got, _ = CommonPrefix(ps)
-	if got.String() != "2001:db8:0::/46" {
+	if got.String() != "2001:db8::/46" {
 		t.Errorf("ipv6 summary = %s want 2001:db8::/46", got)
 	}
 	if !PrefixContains(got, ps[0]) || !PrefixContains(got, ps[1]) {
@@ -177,5 +178,29 @@ func TestMaskHelpers(t *testing.T) {
 	}
 	if bits, err := MaskToPrefixBits(netip.MustParseAddr("255.192.0.0")); err != nil || bits != 10 {
 		t.Errorf("bits = %d %v", bits, err)
+	}
+}
+
+// TestCommonPrefix4In6 cubre el caso de una dirección IPv4 escrita en forma
+// mapeada IPv6 (::ffff:10.0.0.0) como entrada de usuario. ParseNetwork debe
+// normalizarla a IPv4 (/24), de modo que CommonPrefix pueda compararla con
+// otra red IPv4 sin desajustes de longitud en AsSlice() (cmpBytes opera sobre
+// slices de 4 vs 16 bytes según la familia).
+func TestCommonPrefix4In6(t *testing.T) {
+	mapped, is4, err := ParseNetwork("::ffff:10.0.0.0/24")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !is4 || mapped.String() != "10.0.0.0/24" {
+		t.Fatalf("normalización 4in6 = (%s, is4=%v) want (10.0.0.0/24, true)", mapped, is4)
+	}
+	other := netip.MustParsePrefix("10.0.1.0/24")
+	got, err := CommonPrefix([]netip.Prefix{mapped, other})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 10.0.0.0 y 10.0.1.0 difieren en el bit 15: prefijo común /23.
+	if got.String() != "10.0.0.0/23" {
+		t.Errorf("CommonPrefix = %s want 10.0.0.0/23", got)
 	}
 }
